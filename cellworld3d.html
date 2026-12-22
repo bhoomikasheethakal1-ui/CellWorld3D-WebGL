@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>Cell World 3D</title>
+<style>
+body{margin:0;overflow:hidden;background:#050b1f;color:#dbeafe;font:14px 'Times New Roman',Liberation Serif,serif}
+.card{position:fixed;background:rgba(10,20,48,.92);border:1px solid #22d3ee55;border-radius:10px;padding:14px;box-shadow:0 0 18px #22d3ee33}
+#panel{top:16px;left:16px;width:232px}h2{margin:0 0 4px;color:#22d3ee;font-size:17px}
+button{font-family:inherit;background:#12244d;color:#dbeafe;border:1px solid #22d3ee55;border-radius:6px;padding:7px;margin:3px 1px;cursor:pointer}
+button.on,#start{background:#22d3ee;color:#04122b;font-weight:700}#start{width:100%}
+input{width:100%}#stats{top:16px;right:16px;width:215px;line-height:1.8}
+#tip{display:none;padding:6px 10px;pointer-events:none}
+</style></head><body>
+<div class="card" id="panel"><h2>Cell World 3D</h2>Living patterns from simple rules.<br><br>
+<div><button class="on" data-r="life">Life 4555</button><button data-r="clouds">Clouds</button><button data-r="crystal">Crystal</button></div>
+<button id="start">Play</button><button id="pause">Pause</button><button id="step">Step</button><button id="random">Randomize</button><button id="clear">Clear</button><button id="view">Reset View</button>
+<p>Speed: <span id="sv">1.0</span>x<input id="speed" type="range" min="0.2" max="5" step="0.1" value="1"></p>
+<p>Density: <span id="dv">20</span>%<input id="density" type="range" min="5" max="70" value="20"></p>
+Colour shows live neighbours.<br>Click a cell to remove it.</div>
+<div class="card" id="stats"></div><div class="card" id="tip"></div>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.156.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.156.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+const $=id=>document.getElementById(id), N=20, TOTAL=N*N*N;
+const RULES={life:{name:'Life 4555',b:[5],s:[4,5],d:20},clouds:{name:'Clouds',b:[13,14,17,18,19],s:[13,14,15,16,17,18,19,20,21,22,23,24,25,26],d:50},crystal:{name:'Crystal Growth',b:[1,3],s:[0,1,2,3,4,5,6],d:0}};
+const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,0.1,200);
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+renderer.setSize(innerWidth,innerHeight); renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+document.body.prepend(renderer.domElement);
+const controls=new OrbitControls(camera,renderer.domElement); controls.enableDamping=true;
+function resetView(){camera.position.set(24,18,32);controls.target.set(0,0,0);}
+resetView();
+scene.add(new THREE.AmbientLight(0xdbeafe,0.9));
+const key=new THREE.DirectionalLight(0xffffff,1.6); key.position.set(6,8,10); scene.add(key);
+scene.add(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(N,N,N)),new THREE.LineBasicMaterial({color:0x22d3ee})));
+const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(0.72,0.72,0.72),new THREE.MeshPhongMaterial(),TOTAL);
+mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(mesh);
+let cells=new Uint8Array(TOTAL), shown=[], rule='life', gen=0, running=false, clock=0;
+const id=(x,y,z)=>x+N*(y+N*z);
+function neighbours(x,y,z){
+  let c=0;
+  for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(let dz=-1;dz<=1;dz++){
+    if(!dx&&!dy&&!dz)continue;
+    c+=cells[id((x+dx+N)%N,(y+dy+N)%N,(z+dz+N)%N)];
+  }
+  return c;
+}
+function step(){
+  const next=new Uint8Array(TOTAL), r=RULES[rule];
+  for(let z=0;z<N;z++)for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+    const i=id(x,y,z), c=neighbours(x,y,z);
+    next[i]=(cells[i]?r.s:r.b).includes(c)?1:0;
+  }
+  cells=next; gen++; draw();
+}
+const m=new THREE.Matrix4(), col=new THREE.Color();
+function draw(){
+  shown=[];
+  for(let z=0;z<N;z++)for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+    if(!cells[id(x,y,z)])continue;
+    const k=shown.length, c=neighbours(x,y,z);
+    m.setPosition(x-(N-1)/2,y-(N-1)/2,z-(N-1)/2); mesh.setMatrixAt(k,m);
+    mesh.setColorAt(k,col.setHSL(0.52+Math.min(c,26)/26*0.3,0.85,0.55));
+    shown.push({x,y,z,c});
+  }
+  mesh.count=shown.length; mesh.instanceMatrix.needsUpdate=true;
+  if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+  mesh.boundingSphere=null;
+  $('stats').innerHTML=`<h2>${RULES[rule].name}</h2>Generation: ${gen}<br>Live cells: ${shown.length}<br>Grid: ${N} x ${N} x ${N}<br>Status: ${running?'Running':'Paused'}`;
+}
+function seed(){
+  cells.fill(0); gen=0; running=false; const p=+$('density').value/100, lo=rule==='clouds'?1:4;
+  if(rule==='crystal') cells[id(10,10,10)]=1;
+  else for(let z=lo;z<N-lo;z++)for(let y=lo;y<N-lo;y++)for(let x=lo;x<N-lo;x++) cells[id(x,y,z)]=Math.random()<p?1:0;
+  draw();
+}
+$('start').onclick=()=>{running=true;draw();};
+$('pause').onclick=()=>{running=false;draw();};
+$('step').onclick=()=>{running=false;step();};
+$('random').onclick=seed;
+$('clear').onclick=()=>{cells.fill(0);gen=0;running=false;draw();};
+$('view').onclick=resetView;
+$('speed').oninput=e=>$('sv').textContent=(+e.target.value).toFixed(1);
+$('density').oninput=e=>{$('dv').textContent=e.target.value;seed();};
+document.querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('[data-r]').forEach(x=>x.classList.toggle('on',x===b));
+  rule=b.dataset.r; if(RULES[rule].d){$('density').value=RULES[rule].d;$('dv').textContent=RULES[rule].d;} seed();});
+const ray=new THREE.Raycaster(), pointer=new THREE.Vector2();
+function pick(e){
+  pointer.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);
+  ray.setFromCamera(pointer,camera);
+  const h=ray.intersectObject(mesh)[0];
+  return h?shown[h.instanceId]:null;
+}
+let down=[0,0];
+renderer.domElement.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
+renderer.domElement.addEventListener('pointerup',e=>{
+  if(Math.hypot(e.clientX-down[0],e.clientY-down[1])>4)return;
+  const c=pick(e); if(c){cells[id(c.x,c.y,c.z)]=0;draw();}
+});
+renderer.domElement.addEventListener('pointermove',e=>{
+  const c=pick(e), tip=$('tip'); tip.style.display=c?'block':'none';
+  if(c){tip.style.left=e.clientX+14+'px';tip.style.top=e.clientY+14+'px';tip.textContent=`Cell (${c.x}, ${c.y}, ${c.z}) | Neighbours: ${c.c}`;}
+});
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+function animate(t=0){
+  requestAnimationFrame(animate);
+  if(running&&t-clock>600/+$('speed').value){clock=t;step();}
+  controls.update(); renderer.render(scene,camera);
+}
+seed(); animate();
+</script></body></html>
